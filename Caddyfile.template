@@ -1,44 +1,118 @@
 # Caddyfile Template for niabhail-tech infrastructure
 # Copy this to 'Caddyfile' and customize for your environment
 
-# Main portfolio site
+# Global options
+{
+    # Replace with your email for Let's Encrypt notifications
+    # email admin@{{DOMAIN}}
+}
+
+# Main portfolio site with Payload CMS integration
 {{DOMAIN}} {
-    reverse_proxy niabhail-tech-site:3000
-    
-    encode gzip
-    
+    # Main reverse proxy to Next.js site with Payload CMS
+    reverse_proxy niabhail-tech-site:3000 {
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+
+    # Enable compression
+    encode gzip zstd
+
+    # Security headers
     header {
-        # Security headers
         Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
-        X-Frame-Options "SAMEORIGIN"
         X-Content-Type-Options "nosniff"
-        X-XSS-Protection "1; mode=block"
+        X-Frame-Options "DENY"
         Referrer-Policy "strict-origin-when-cross-origin"
-        
-        # Remove server info
+        X-XSS-Protection "1; mode=block"
         -Server
     }
-    
+
+    # Increase body size for file uploads (Payload CMS media)
+    request_body {
+        max_size 100MB
+    }
+
+    # Optional: Rate limiting for admin routes (requires Caddy rate limit plugin)
+    # @admin {
+    #     path /admin*
+    # }
+
+    # Optional: Restrict admin access to specific IPs
+    # @admin {
+    #     path /admin*
+    # }
+    # handle @admin {
+    #     @blocked_ips {
+    #         not remote_ip 1.2.3.4 5.6.7.8
+    #     }
+    #     respond @blocked_ips "Access Denied" 403
+    #     reverse_proxy niabhail-tech-site:3000
+    # }
+
+    # Longer timeout for admin dashboard uploads
+    @admin_upload {
+        path /api/payload/*
+        method POST PUT
+    }
+    handle @admin_upload {
+        reverse_proxy niabhail-tech-site:3000 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+            # Increase timeout for large file uploads
+            timeout 5m
+        }
+    }
+
+    # Handle API routes
+    @api {
+        path /api/*
+    }
+    handle @api {
+        reverse_proxy niabhail-tech-site:3000 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+        }
+    }
+
     # Cache static assets
     @static {
         path /_next/static/*
+        path /media/*
         path /favicon.ico
-        path /*.png /*.jpg /*.jpeg /*.gif /*.svg /*.webp /*.ico
+        path *.ico *.css *.js *.gif *.jpg *.jpeg *.png *.svg *.woff *.woff2
     }
-    header @static {
-        Cache-Control "public, max-age=31536000, immutable"
+    handle @static {
+        header Cache-Control "public, max-age=31536000, immutable"
+        reverse_proxy niabhail-tech-site:3000
     }
-    
+
+    # No cache for API and admin
+    @nocache {
+        path /api/*
+        path /admin/*
+    }
+    header @nocache {
+        Cache-Control "no-cache, no-store, must-revalidate"
+    }
+
     # Logging
     log {
         output file /var/log/caddy/{{DOMAIN}}.log {
-            roll_size 10MB
-            roll_keep 5
+            roll_size 100MB
+            roll_keep 10
             roll_keep_for 720h
         }
         format json
+        level INFO
     }
 }
+
+# Redirect www to non-www (optional, uncomment if needed)
+# www.{{DOMAIN}} {
+#     redir https://{{DOMAIN}}{uri} permanent
+# }
 
 # n8n automation service (uncomment if using n8n)
 n8n.{{DOMAIN}} {
