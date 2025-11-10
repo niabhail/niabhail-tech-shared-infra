@@ -9,6 +9,9 @@ Shared infrastructure for the niabhail.tech ecosystem. Provides foundational ser
 - **Shared Docker network** for service communication
 - **Security headers** and compression
 - **Request logging** and health monitoring
+- **Payload CMS integration** with optimized routing and upload handling
+- **Static asset caching** with proper cache headers
+- **API route handling** with no-cache policies for dynamic content
 
 ## Deployment
 
@@ -44,6 +47,35 @@ Shared infrastructure for the niabhail.tech ecosystem. Provides foundational ser
    ```
 
 ## Configuration
+
+### Payload CMS Integration
+
+The infrastructure is pre-configured to support Payload CMS with the following features:
+
+- **Admin Dashboard**: Routes `/admin*` paths to the integrated Payload CMS
+- **Blog Routes**: Handles `/blog` and `/blog/[slug]` for blog posts
+- **API Endpoints**: Routes `/api/payload/*` with extended 5-minute timeout for large uploads
+- **Media Uploads**: Supports up to 100MB file uploads
+- **Static Caching**: Caches `/media/*` assets with immutable headers
+- **Security**: No-cache headers for admin and API routes
+
+### Expected Routes After Deployment
+
+- `https://{{DOMAIN}}` → Main site
+- `https://{{DOMAIN}}/blog` → Blog listing page
+- `https://{{DOMAIN}}/blog/[slug]` → Individual blog posts
+- `https://{{DOMAIN}}/admin` → Payload CMS admin dashboard
+- `https://{{DOMAIN}}/api/payload/*` → Payload API endpoints
+
+### Optional Security Features
+
+The Caddyfile template includes commented-out security features you can enable:
+
+**IP Allowlist for Admin**: Uncomment and configure the `@admin` block to restrict admin access to specific IPs.
+
+**www Redirect**: Uncomment the `www.{{DOMAIN}}` block to redirect www to non-www.
+
+**Let's Encrypt Email**: Uncomment and set the email in the global options block for certificate notifications.
 
 ### Adding New Services
 To add a new service to the reverse proxy:
@@ -135,16 +167,46 @@ docker volume rm shared_caddy_data
 docker compose up -d
 ```
 
+### Payload CMS Specific Issues
+
+**Admin dashboard shows 502 Bad Gateway**
+```bash
+# Check if the site container is running
+docker ps | grep niabhail-tech-site
+
+# View site container logs
+docker logs niabhail-tech-site
+
+# Check if site is on the shared network
+docker network inspect niabhail-tech-network
+```
+
+**File uploads failing**
+- Check that `request_body { max_size 100MB }` is set in Caddyfile
+- Verify upload timeout is set to 5m for `/api/payload/*` routes
+- Check site container logs for errors
+
+**Blog routes returning 404**
+- Ensure the site container is running the latest version with Payload CMS
+- Check that the database container is running and healthy
+- Verify the site has been properly deployed with blog functionality
+
 ### Debug Commands
 ```bash
 # Container logs
 docker compose logs
 
-# Network connectivity  
+# Network connectivity
 docker network inspect niabhail-tech-network
 
 # Validate Caddy config
 docker exec shared-caddy caddy validate --config /etc/caddy/Caddyfile
+
+# Check if admin is accessible (replace with your domain)
+curl -I https://{{DOMAIN}}/admin
+
+# Check if blog is accessible (replace with your domain)
+curl -I https://{{DOMAIN}}/blog
 ```
 
 ## Related Projects
